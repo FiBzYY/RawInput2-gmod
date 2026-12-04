@@ -12,10 +12,10 @@ An external software that ports [momentum mod's](https://momentum-mod.org/) ``m_
 ### Added:
 * Added CVar support for m_rawinput 2.
 * Added new game startup.
+* Updated for main 64x bit branch
 
 ### DO TO:
 * Hook GetMouseDelta instead of handling it in GetAndReset.
-* Update for main 64x bit branch
   
 ### Credits:
 * Haze for the logic. Github: https://github.com/Haze1337
