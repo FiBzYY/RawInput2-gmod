@@ -127,8 +127,8 @@ void GetAccumulatedMouseDeltasAndResetAccumulators(CInput* thisptr, float* mx, f
 	//Assert(mx);
 	//Assert(my);
 
-	float* m_flAccumulatedMouseXMovement = (float*)((uintptr_t)thisptr + 0xC);
-	float* m_flAccumulatedMouseYMovement = (float*)((uintptr_t)thisptr + 0x10);
+	float* m_flAccumulatedMouseXMovement = (float*)((uintptr_t)thisptr + 0x0);
+	float* m_flAccumulatedMouseYMovement = (float*)((uintptr_t)thisptr + 0x0);
 
 	//ConMsg("GetAccumulatedMouseDeltasAndResetAccumulators: %.3f | %.3f | %d\n", *(float*)m_flAccumulatedMouseXMovement, *(float*)m_flAccumulatedMouseYMovement, m_rawinput_cvar->GetInt());
 
