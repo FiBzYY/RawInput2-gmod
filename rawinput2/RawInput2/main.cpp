@@ -1,4 +1,4 @@
-﻿#include <Windows.h>
+#include <Windows.h>
 #include <iostream>
 #include <conio.h>
 #include <stdio.h>
@@ -127,11 +127,8 @@ void GetAccumulatedMouseDeltasAndResetAccumulators(CInput* thisptr, float* mx, f
 	//Assert(mx);
 	//Assert(my);
 
-	float* m_flAccumulatedMouseXMovement = (float*)((uintptr_t)thisptr + 0x0);
-	float* m_flAccumulatedMouseYMovement = (float*)((uintptr_t)thisptr + 0x0);
-
-	int rawinputoffset = 0x0;
-	bool* m_bRawInputSupported = (bool*)((uintptr_t)g_InputSystem + rawinputoffset);
+	float* m_flAccumulatedMouseXMovement = (float*)((uintptr_t)thisptr + 0xC);
+	float* m_flAccumulatedMouseYMovement = (float*)((uintptr_t)thisptr + 0x10);
 
 	//ConMsg("GetAccumulatedMouseDeltasAndResetAccumulators: %.3f | %.3f | %d\n", *(float*)m_flAccumulatedMouseXMovement, *(float*)m_flAccumulatedMouseYMovement, m_rawinput_cvar->GetInt());
 
@@ -144,7 +141,8 @@ void GetAccumulatedMouseDeltasAndResetAccumulators(CInput* thisptr, float* mx, f
 		{
 			if (m_rawinput_cvar->GetInt() == 2 && frametime > 0.0)
 			{
-				m_flMouseSampleTime -= MIN(m_flMouseSampleTime, frametime);
+				m_flMouseSampleTime -=
+					MIN(m_flMouseSampleTime, frametime);
 
 				GetRawMouseAccumulators(rawMouseX, rawMouseY, Plat_FloatTime() - m_flMouseSampleTime);
 			}
@@ -164,17 +162,8 @@ void GetAccumulatedMouseDeltasAndResetAccumulators(CInput* thisptr, float* mx, f
 		*(float*)m_flAccumulatedMouseXMovement = 0.0;
 		*(float*)m_flAccumulatedMouseYMovement = 0.0;
 
-		static float previousX = 0.0f;
-		static float previousY = 0.0f;
-
-		float outX = (rawMouseX + previousX) * 0.5f;
-		float outY = (rawMouseY + previousY) * 0.5f;
-
-		previousX = rawMouseX;
-		previousY = rawMouseY;
-
-		*mx = outX;
-		*my = outY;
+		*mx = (float)rawMouseX;
+		*my = (float)rawMouseY;
 	}
 	else
 	{
@@ -266,15 +255,18 @@ DWORD InjectionEntryPoint(DWORD processID)
 		return 1;
 	}
 	g_InputSystem = reinterpret_cast<IInputSystem*>(inputsystem_factory("InputSystemVersion001", nullptr));
+	if (!g_InputSystem) Error("Failed to find InputSystemVersion001");
 	if (g_InputSystem) {
-		m_mouseRawAccumX = (int*)((uintptr_t)g_InputSystem + 0x5fa0);
-		m_mouseRawAccumY = (int*)((uintptr_t)g_InputSystem + 0x5fa4);
-		m_bRawInputSupported = (bool*)((uintptr_t)g_InputSystem + 0x5fac);
+		m_mouseRawAccumX = (int*)((uintptr_t)g_InputSystem + 0x0);
+		m_mouseRawAccumY = (int*)((uintptr_t)g_InputSystem + 0x0);
+		m_bRawInputSupported = (bool*)((uintptr_t)g_InputSystem + 0x0);
 	}
 
 	auto vstdlib_factory = reinterpret_cast<CreateInterfaceFn>(GetProcAddress(GetModuleHandleA("vstdlib.dll"), "CreateInterface"));
 
-	g_pCVar = reinterpret_cast<CCvar*>(vstdlib_factory("VEngineCvar007", nullptr));
+	if (!vstdlib_factory) Error("Failed to find CreateInterface in vstdlib.dll");
+	g_pCVar = reinterpret_cast<CCvar*>(vstdlib_factory("VEngineCvar004", nullptr));
+	if (!g_pCVar) Error("This build requires the main 64-bit VEngineCvar004 interface");
 	while (!m_rawinput_cvar)
 	{
 		m_rawinput_cvar = g_pCVar->FindVar("m_rawinput");
@@ -309,12 +301,14 @@ DWORD InjectionEntryPoint(DWORD processID)
 
 	//ConMsg("Plat_FloatTime: %.5f\n", Plat_FloatTime());
 
-	uintptr_t createMoveAddress = FindPattern("client.dll", "");
-	size_t start_point_offset = 0x0;
-    size_t end_point_offset = 0x0; 
+	uintptr_t createMoveAddress = FindPattern("client.dll", "48 8B C4 55 48 8D 68 ? 48 81 EC ? ? ? ? 44 0F 29 40 ? 44 0F 29 48 ? 44 0F 29 50 ? 48 89 58 ? 48 8B D9");
+	if (!createMoveAddress) Error("Failed to find pattern for CInput::MouseMove");
+	// Main x64: replace the accumulator block; resume before mouse filtering.
+	size_t start_point_offset = 0xB7;
+	size_t end_point_offset = 0x122;
 	uintptr_t startAddress = createMoveAddress + start_point_offset;
 	uintptr_t endAddress = createMoveAddress + end_point_offset;
-	
+
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
 	DetourAttach(&(PVOID&)oGetRawMouseAccumulators, Hooked_GetRawMouseAccumulators);
@@ -501,8 +495,19 @@ int main()
 	printf("launchopt = %s\n", launch_options.c_str());
 	auto gmod_path = GetGMODPath(steam_path);
 	printf("gmod path = %s\n\n", gmod_path.c_str());
+	if (gmod_path.empty())
+	{
+		fprintf(stderr, "Could not find Garry's Mod in Steam's library folders.\n");
+		return 1;
+	}
 #ifdef _WIN64
-	auto gmod_exe = gmod_path + "bin\\win64\\gmod.exe";
+	auto gmod_exe = gmod_path + "gmod_win64.exe";
+	const DWORD attributes = GetFileAttributesA(gmod_exe.c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+	{
+		fprintf(stderr, "This RawInput2 build requires main 64-bit Garry's Mod (gmod_win64.exe).\n");
+		return 1;
+	}
 #else
 	auto gmod_exe = gmod_path + "hl2.exe";
 	auto bleh = gmod_path + "bin\\gmod.exe";
@@ -513,24 +518,22 @@ int main()
 
 	PROCESS_INFORMATION pi = {};
 	STARTUPINFOA si = {};
+	si.cb = sizeof(si);
+	printf("gmod exe  = %s\n", gmod_exe.c_str());
 
-	if (!CreateProcessA(gmod_exe.c_str(), (char*)launch_options.c_str(), NULL, NULL, FALSE, 0, NULL, gmod_path.c_str(), &si, &pi))
+	if (!CreateProcessA(gmod_exe.c_str(), &launch_options[0], NULL, NULL, FALSE, 0, NULL, gmod_path.c_str(), &si, &pi))
 	{
 		auto err = GetLastError();
-		char* buf;
+		char* buf = nullptr;
 		FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPSTR)&buf, 0, NULL);
 
-		printf("CreateProcessA failed (0x%x): %s\n", err, buf);
-
-		while (1)
-		{
-			if (_kbhit() && _getch() == VK_RETURN)
-				return 0;
-			Sleep(500);
-		}
-
+		fprintf(stderr, "CreateProcessA failed for \"%s\" (0x%lx): %s\n", gmod_exe.c_str(), err, buf ? buf : "Unknown error");
+		LocalFree(buf);
+		fprintf(stderr, "Press Enter to close.\n");
+		getchar();
 		return 1;
 	}
+	CloseHandle(pi.hThread);
 
 	while (1)
 	{
